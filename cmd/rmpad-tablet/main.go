@@ -213,6 +213,21 @@ func main() {
 	}
 	defer ln.Close()
 
+	listeners := []net.Listener{ln}
+	listenSummary := *listenFlag
+	// When using the default loopback listener, also bind the point-to-point
+	// USB gadget IP (10.11.99.1) so wired Direct TCP works out of the box with
+	// zero Wi-Fi/LAN exposure.
+	defaultLoopback := fmt.Sprintf("127.0.0.1:%d", protocol.DefaultPort)
+	if *listenFlag == defaultLoopback {
+		usbAddr := fmt.Sprintf("10.11.99.1:%d", protocol.DefaultPort)
+		if usbLn, uerr := net.Listen("tcp", usbAddr); uerr == nil {
+			defer usbLn.Close()
+			listeners = append(listeners, usbLn)
+			listenSummary = *listenFlag + " / " + usbAddr
+		}
+	}
+
 	initOrient, err := protocol.ParseOrientation(*orientFlag)
 	if err != nil {
 		initOrient = protocol.OrientationPortrait
@@ -221,20 +236,22 @@ func main() {
 	srv := &tabletServer{
 		pen:        pen,
 		appload:    al,
-		listenAddr: *listenFlag,
+		listenAddr: listenSummary,
 		statusText: "waiting",
 	}
 	srv.orientation.Store(uint32(initOrient))
 	srv.sendStateToUI()
 
-	log.Printf("rmpad-tablet grabbing %s (%dx%d) listening on %s", pen.path, pen.handshake.MaxX, pen.handshake.MaxY, *listenFlag)
+	log.Printf("rmpad-tablet grabbing %s (%dx%d) listening on %s", pen.path, pen.handshake.MaxX, pen.handshake.MaxY, listenSummary)
 
 	done := make(chan struct{})
 	var closeOnce sync.Once
 	shutdown := func() {
 		closeOnce.Do(func() {
 			close(done)
-			_ = ln.Close()
+			for _, l := range listeners {
+				_ = l.Close()
+			}
 			_ = pen.Close()
 			srv.clientMu.Lock()
 			if srv.client != nil {
@@ -254,15 +271,17 @@ func main() {
 
 	go srv.streamPenLoop(done)
 
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
+	for _, l := range listeners {
+		go func(listener net.Listener) {
+			for {
+				conn, err := listener.Accept()
+				if err != nil {
+					return
+				}
+				srv.setClient(conn)
 			}
-			srv.setClient(conn)
-		}
-	}()
+		}(l)
+	}
 
 	if al != nil {
 		for {
