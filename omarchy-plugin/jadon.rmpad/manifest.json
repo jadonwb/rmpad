@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "jadon.rmpad",
+  "name": "reMarkable Pad",
+  "version": "1.0.0",
+  "author": "jadon",
+  "description": "Status indicator and quick target picker for reMarkable Pad Mode",
+  "kinds": ["bar-widget"],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "reMarkable Pad",
+    "description": "Status indicator and quick target picker for reMarkable Pad Mode",
+    "category": "Tools",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

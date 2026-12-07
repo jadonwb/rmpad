@@ -1,0 +1,16 @@
+{
+  "title": "reMarkable Pad",
+  "tooltip.idle": "reMarkable Pad (højreklik for at åbne app)",
+  "tooltip.waiting": "reMarkable Pad: venter på %1",
+  "tooltip.connected": "reMarkable Pad: %1",
+  "tooltip.connectedTarget": "reMarkable Pad: %1 — %2",
+  "status.stopped": "Stoppet",
+  "status.waiting": "Venter på %1",
+  "status.connected": "Forbundet til %1",
+  "status.target": "Mål: %1",
+  "action.pick": "Vælg vindue eller område",
+  "action.switchPick": "Skift mål (vælg)",
+  "action.desktop": "Hele skrivebordet",
+  "action.stop": "Stop forbindelse",
+  "action.openApp": "Åbn reMarkable Pad..."
+}

@@ -1,0 +1,16 @@
+{
+  "title": "reMarkable Pad",
+  "tooltip.idle": "reMarkable Pad (right-click to open app)",
+  "tooltip.waiting": "reMarkable Pad: waiting for %1",
+  "tooltip.connected": "reMarkable Pad: %1",
+  "tooltip.connectedTarget": "reMarkable Pad: %1 — %2",
+  "status.stopped": "Stopped",
+  "status.waiting": "Waiting for %1",
+  "status.connected": "Connected to %1",
+  "status.target": "Target: %1",
+  "action.pick": "Pick Window or Region",
+  "action.switchPick": "Change Target (Pick)",
+  "action.desktop": "Whole Desktop",
+  "action.stop": "Stop Connection",
+  "action.openApp": "Open reMarkable Pad..."
+}

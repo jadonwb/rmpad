@@ -9,7 +9,7 @@ permissions:
   contents: read
 
 jobs:
-  test-and-build:
+  test-and-build-go:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,3 +32,19 @@ jobs:
           CGO_ENABLED=0 go build ./cmd/rmpad
           GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./cmd/rmpad-tablet
           GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build ./cmd/rmpad-tablet
+
+  test-desktop-gui:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt6 and build dependencies
+        run: |
+          pacman -Syu --noconfirm --needed cmake qt6-base qt6-declarative qt6-svg qt6-wayland ttf-dejavu
+
+      - name: Build and test desktop GUI
+        run: |
+          cd desktop
+          ./bin/test -V

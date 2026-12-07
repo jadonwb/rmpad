@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=reMarkable Pad
+Name[da]=reMarkable Pad
+Comment=Use your reMarkable tablet as a Linux graphics tablet
+Comment[da]=Brug din reMarkable-tablet som en Linux-tegnetablet
+Exec=rmpad-gui
+Icon=rmpad-gui
+Terminal=false
+Categories=Utility;Graphics;HardwareSettings;
+Keywords=remarkable;tablet;stylus;pen;pad;rmpad;
+StartupNotify=true
+StartupWMClass=rmpad-gui

@@ -72,3 +72,31 @@ func startSSHTunnel(sshHost string, remotePort int) (*tunnel, error) {
 	_ = cmd.Wait()
 	return nil, fmt.Errorf("ssh tunnel to %s:%d failed to become ready (is Pad Mode open on the tablet?)", sshHost, remotePort)
 }
+
+func testSSHConnection(sshHost string) error {
+	cmd := exec.Command(
+		"ssh",
+		"-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=4",
+		sshHost,
+		"true",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		msg := string(out)
+		if msg != "" {
+			return fmt.Errorf("SSH failed: %s", msg)
+		}
+		return fmt.Errorf("SSH failed: %w", err)
+	}
+	return nil
+}
+
+func testTCPConnection(addr string) error {
+	c, err := net.DialTimeout("tcp", addr, 3*time.Second)
+	if err != nil {
+		return fmt.Errorf("TCP connect to %s failed: %w", addr, err)
+	}
+	_ = c.Close()
+	return nil
+}
