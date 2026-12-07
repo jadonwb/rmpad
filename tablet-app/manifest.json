@@ -1,0 +1,8 @@
+{
+    "name": "Pad Mode",
+    "id": "rmpad",
+    "loadsBackend": true,
+    "entry": "/ui/main.qml",
+    "supportsScaling": false,
+    "canHaveMultipleFrontends": false
+}

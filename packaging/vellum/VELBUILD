@@ -1,0 +1,44 @@
+maintainer="Jadon <jadonwb@users.noreply.github.com>"
+pkgname=rmpad
+pkgver=0.1.0
+pkgrel=0
+pkgdesc="Screenless graphics tablet Pad Mode app for reMarkable (AppLoad)"
+upstream_author="jadonwb"
+category="apps"
+url="https://github.com/jadonwb/rmpad"
+arch="aarch64 armv7"
+license="MIT"
+readmeurl="https://raw.githubusercontent.com/jadonwb/rmpad/main/README.md"
+source="$pkgname-$pkgver.tar.gz::https://github.com/jadonwb/rmpad/archive/refs/tags/v$pkgver.tar.gz"
+depends="appload"
+
+build() {
+	set -e
+	cd "$srcdir/$pkgname-$pkgver"
+	case "$CARCH" in
+	aarch64)
+		GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o entry ./cmd/rmpad-tablet
+		;;
+	armv7)
+		GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o entry ./cmd/rmpad-tablet
+		;;
+	*)
+		echo "Unsupported CARCH: $CARCH"
+		exit 1
+		;;
+	esac
+	rcc --binary -o resources.rcc tablet-app/application.qrc
+}
+
+package() {
+	set -e
+	cd "$srcdir/$pkgname-$pkgver"
+	install -Dm755 entry \
+		"$pkgdir"/home/root/xovi/exthome/appload/rmpad/backend/entry
+	install -Dm644 resources.rcc \
+		"$pkgdir"/home/root/xovi/exthome/appload/rmpad/resources.rcc
+	install -Dm644 tablet-app/manifest.json \
+		"$pkgdir"/home/root/xovi/exthome/appload/rmpad/manifest.json
+	install -Dm644 tablet-app/icon.png \
+		"$pkgdir"/home/root/xovi/exthome/appload/rmpad/icon.png
+}
