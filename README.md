@@ -2,9 +2,9 @@
 
 Turn a **reMarkable Paper Pro** (or reMarkable 2) into a screenless Linux graphics tablet with a clean on-tablet **Pad Mode** AppLoad app and live **Hyprland window locking**.
 
-- **Zero stray ink on your tablet:** Pad Mode launches from AppLoad (right next to KOReader), shows a clean blank / dot-grid canvas, and exclusively grabs the pen input device (`EVIOCGRAB`) while leaving finger touch active for buttons and exit.
-- **Native Linux graphics tablet:** The desktop `rmpad` CLI exposes a standard `/dev/uinput` stylus with pressure, tilt, hover, and eraser — works with any Wayland app ([Sketch](https://github.com/jadonwb/sketch), Krita, Xournal++, GIMP, Inkscape, browsers).
-- **Live Hyprland window locking:** `rmpad --window sketch` maps the tablet's coordinate space to a specific window's live bounding box using Hyprland's native `device[...]:region_position` / `region_size` and tracks window moves/resizes via Hyprland's IPC socket.
+- **Zero stray ink on the tablet:** Pad Mode launches from AppLoad, displays a switchable Dots / Grid / Blank canvas, and exclusively grabs the pen input device (`EVIOCGRAB`) while leaving finger touch active for buttons and exit.
+- **Native Linux graphics tablet:** The desktop `rmpad` CLI exposes a standard `/dev/uinput` stylus with pressure, tilt, hover, and Marker Plus eraser (`BTN_TOOL_RUBBER`, split across `SYN_REPORT` boundaries so `libinput` tracks pen↔eraser transitions cleanly) — works with any Wayland app ([Sketch](https://github.com/jadonwb/sketch), Krita, Xournal++, GIMP, Inkscape, browsers).
+- **Live Hyprland window locking:** `rmpad --window sketch` maps the tablet's coordinate space to a window's visible bounding box (supporting both Hyprland 0.57+ Lua `hl.device` and classic `keyword` configs, plus scrolling layouts — pausing pen input automatically when the locked window is off-screen or on another workspace) and tracks moves/resizes via Hyprland's IPC socket.
 - **Live orientation switching:** Toggle `Portrait`, `Landscape (USB top)`, or `Landscape (USB bottom)` right on the tablet; the desktop coordinate transform and aspect-ratio letterboxing update immediately.
 - **Two transports:** Encrypted SSH tunnel to `127.0.0.1:2002` by default (zero exposed ports, works over USB and Tailscale) or direct TCP (`--tcp`).
 - **Zero third-party Go dependencies.**
