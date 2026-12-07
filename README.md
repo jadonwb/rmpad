@@ -39,21 +39,23 @@ For reMarkable 2, use `make build-tablet-rm2` and copy `build/appload-rm2/rmpad/
 
 ### Desktop App (`rmpad-gui`) & Bar Widget
 
-1. Open **reMarkable Pad** from your app launcher (`rmpad-gui`).
-2. On first launch, it opens directly to **Settings** — add your reMarkable's SSH host (e.g. `root@10.11.99.1`) or direct TCP address, optionally test the connection, and click **Save**.
-3. On the **Target** tab, choose **Pick Region or Window** (`P`), **Whole Desktop** (`D`), or click any open window in the list.
+1. Open **reMarkable Pad** from your app launcher (`rmpad-gui`) — it floats centered as a compact utility window.
+2. On first launch, it opens directly to **Settings** — add your reMarkable's SSH host (e.g. `root@10.11.99.1`) or direct TCP address, optionally test the connection, and click **Save**. Orientation follows your tablet's Pad Mode toggle automatically, and stretch-to-fill is enabled by default.
+3. On the **Target** tab, choose **Whole Desktop** (`D`), **Pick Region** (`P`), or select any open window across workspaces (`↑`/`↓` + `Enter`, or click). Selecting a target starts/retargets the background session and closes the window automatically.
 4. Open **Pad Mode** from AppLoad on your reMarkable.
-5. Closing the window keeps the session running in the background; reopen the app or click the pen icon (`󰏪`) in the Omarchy bar to switch targets or stop.
+5. Reopen the app or click the pen icon (`󰏪`) in the Omarchy bar to switch targets or stop the connection.
 
 | Key | Action |
 | --- | --- |
 | `1` / `2` | Switch between Target and Settings |
-| `P` | Pick window, monitor, or region |
 | `D` | Map to whole desktop |
+| `P` | Pick region on screen |
+| `↑` / `↓` | Select an open window |
+| `Enter` | Lock to selected window |
 | `S` | Stop active connection |
 | `R` | Refresh open windows |
 | `?` | Show shortcuts |
-| `Q` | Close window (keeps Pad Mode running) |
+| `Esc` / `Q` | Close window (keeps Pad Mode running) |
 
 ### CLI (`rmpad`)
 

@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "appiconprovider.h"
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -36,6 +37,7 @@ int main(int argc, char *argv[]) {
     Backend backend;
 
     QQmlApplicationEngine engine;
+    engine.addImageProvider("appicon", new AppIconProvider);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);
     engine.rootContext()->setContextProperty("theme", &theme);

@@ -60,7 +60,7 @@ func addRunFlags(fs *flag.FlagSet, opts *runOptions) {
 	fs.BoolVar(&opts.desktop, "desktop", false, "Map tablet input to the whole desktop")
 	fs.BoolVar(&opts.pick, "pick", false, "Interactively pick a window, monitor, or region")
 	fs.StringVar(&opts.orientation, "orientation", "", "Orientation: auto, portrait, landscape, landscape-ccw, portrait-flipped")
-	fs.BoolVar(&opts.stretch, "stretch", false, "Stretch tablet area to fill target instead of preserving aspect ratio")
+	fs.BoolVar(&opts.stretch, "stretch", true, "Stretch tablet area to fill target (set --stretch=false to letterbox tablet aspect ratio)")
 	fs.StringVar(&opts.inset, "inset", "", "Optional top,right,bottom,left pixel inset inside locked target")
 	fs.BoolVar(&opts.listWin, "list-windows", false, "List open Hyprland windows and exit")
 	fs.BoolVar(&opts.verbose, "verbose", false, "Log individual stylus events")
@@ -95,6 +95,7 @@ func resolveConnection(opts runOptions, requireConfigured bool) (resolvedConnect
 	var res resolvedConnection
 	res.port = protocol.DefaultPort
 	res.orientation = "auto"
+	res.stretch = true
 
 	explicitTransport := opts.host != "" || opts.tcp != ""
 	if !explicitTransport || opts.tabletName != "" {
@@ -105,7 +106,7 @@ func resolveConnection(opts runOptions, requireConfigured bool) (resolvedConnect
 			res.tcp = t.TCP
 			res.port = t.Port
 			res.orientation = t.Orientation
-			res.stretch = t.Stretch
+			res.stretch = t.stretchEnabled()
 		} else if opts.tabletName != "" {
 			return resolvedConnection{}, fmt.Errorf("tablet %q not found in config", opts.tabletName)
 		} else if requireConfigured && getenv("RMPAD_HOST", "RM_HOST", "RMPAD_TCP") == "" {
@@ -320,9 +321,7 @@ func cmdStart(args []string) int {
 	} else {
 		daemonArgs = append(daemonArgs, "-host", connCfg.host, "-port", strconv.Itoa(connCfg.port))
 	}
-	if connCfg.stretch {
-		daemonArgs = append(daemonArgs, "-stretch")
-	}
+	daemonArgs = append(daemonArgs, fmt.Sprintf("-stretch=%t", connCfg.stretch))
 	if opts.inset != "" {
 		daemonArgs = append(daemonArgs, "-inset", opts.inset)
 	}

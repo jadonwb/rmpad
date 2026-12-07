@@ -19,7 +19,16 @@ type TabletConfig struct {
 	TCP         string `json:"tcp"`
 	Port        int    `json:"port"`
 	Orientation string `json:"orientation"`
-	Stretch     bool   `json:"stretch"`
+	Stretch     *bool  `json:"stretch,omitempty"`
+}
+
+func boolPtr(v bool) *bool { return &v }
+
+func (t TabletConfig) stretchEnabled() bool {
+	if t.Stretch == nil {
+		return true
+	}
+	return *t.Stretch
 }
 
 // Config is stored in ~/.config/rmpad/config.json and shared by both the CLI
@@ -54,6 +63,9 @@ func normalizeTablet(t TabletConfig) TabletConfig {
 	}
 	if t.Orientation == "" {
 		t.Orientation = "auto"
+	}
+	if t.Stretch == nil {
+		t.Stretch = boolPtr(true)
 	}
 	if t.Name == "" {
 		if t.Mode == "tcp" && t.TCP != "" {

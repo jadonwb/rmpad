@@ -2,13 +2,18 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
+import QtQuick.Shapes
 
 ApplicationWindow {
     id: win
-    width: 720
-    height: 580
-    minimumWidth: 540
-    minimumHeight: 460
+    // Equal minimum and maximum sizes tell Wayland/Hyprland to float and center
+    // this compact utility window over the active workspace instead of tiling it.
+    width: 520
+    height: 560
+    minimumWidth: 520
+    maximumWidth: 520
+    minimumHeight: 560
+    maximumHeight: 560
     visible: true
     title: "reMarkable Pad"
     color: theme.background
@@ -20,39 +25,75 @@ ApplicationWindow {
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     // 0 = Target selection tab, 1 = Settings tab.
-    // Open straight to Settings when no reMarkable is configured yet.
     property int activeTab: backend.hasConfiguredTablet ? 0 : 1
+    property bool helpVisible: false
+    property int highlightedWindow: -1
+
+    // Settings editor state (written atomically to ~/.config/rmpad/config.json on Save).
+    property string editingOriginalName: ""
+    property string formMode: "ssh"
+    property bool formStretch: true
+    property bool formDefault: true
+
+    readonly property color chromeBg: theme.light
+        ? Qt.darker(theme.background, 1.04)
+        : Qt.lighter(theme.background, 1.14)
+    readonly property color cardBg: theme.light
+        ? Qt.darker(theme.background, 1.02)
+        : Qt.lighter(theme.background, 1.07)
+    readonly property color hairline: Qt.alpha(theme.foreground, theme.light ? 0.14 : 0.12)
+    readonly property color hoverFill: Qt.alpha(theme.foreground, theme.light ? 0.06 : 0.07)
+    readonly property color mutedText: Qt.alpha(theme.foreground, 0.56)
+    readonly property color successColor: theme.colors.green || "#3FB950"
+    readonly property color errorColor: theme.colors.red || "#F85149"
+    readonly property color warnColor: theme.colors.yellow || "#D29922"
+    readonly property int cardRadius: Math.min(8, theme.radius > 0 ? theme.radius : 6)
+    readonly property int controlRadius: Math.min(6, theme.radius > 0 ? theme.radius : 4)
+
+    readonly property bool typing: (activeFocusItem instanceof TextInput)
+                                   || (activeFocusItem instanceof TextEdit)
+                                   || helpVisible
+
+    readonly property var icons: ({
+        pen: "M16.5 3.5 L20.5 7.5 L8 20 H4 V16 Z M13.5 6.5 L17.5 10.5",
+        monitor: "M3 5 H21 V16 H3 Z M8 20 H16 M12 16 V20",
+        crop: "M6 3 V18 H21 M3 6 H18 V21",
+        refresh: "M19 12 A7 7 0 1 1 17 7 M19 4 V9 H14",
+        stop: "M6 6 H18 V18 H6 Z",
+        plus: "M12 5 V19 M5 12 H19",
+        check: "M5 13 L9.5 17.5 L19 7"
+    })
+
+    component VectorIcon: Item {
+        id: iconRoot
+        property string pathData: ""
+        property color iconColor: theme.foreground
+        property real strokeWidth: 1.8
+        implicitWidth: 16
+        implicitHeight: 16
+
+        Shape {
+            anchors.centerIn: parent
+            width: 24
+            height: 24
+            scale: Math.min(iconRoot.width, iconRoot.height) / 24.0
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                fillColor: "transparent"
+                strokeColor: iconRoot.iconColor
+                strokeWidth: iconRoot.strokeWidth
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: iconRoot.pathData }
+            }
+        }
+    }
+
     onActiveTabChanged: {
         if (activeTab === 0)
             win.contentItem.forceActiveFocus()
     }
-
-    // Settings editor state (kept in QML until the user clicks Save).
-    property string editingOriginalName: ""
-    property string formMode: "ssh"
-    property bool formStretch: false
-    property bool formDefault: true
-    property string formOrientation: "auto"
-
-    readonly property var orientationValues: ["auto", "portrait", "landscape", "landscape-ccw", "portrait-flipped"]
-    readonly property var orientationLabels: [
-        qsTr("Auto (follow tablet)"),
-        qsTr("Portrait"),
-        qsTr("Landscape"),
-        qsTr("Landscape CCW"),
-        qsTr("Portrait flipped")
-    ]
-
-    readonly property color surfaceColor: theme.colors.lighter_background || (theme.light ? "#F3F4F6" : "#22252E")
-    readonly property color subtleBorder: theme.colors.selection || (theme.light ? "#D4D7DF" : "#343948")
-    readonly property color mutedText: theme.colors.dark_foreground || (theme.light ? "#596070" : "#9AA3B5")
-    readonly property color successColor: theme.colors.green || "#3FB950"
-    readonly property color errorColor: theme.colors.red || "#F85149"
-    readonly property color warnColor: theme.colors.yellow || "#D29922"
-
-    readonly property bool typing: (activeFocusItem instanceof TextInput)
-                                   || (activeFocusItem instanceof TextEdit)
-                                   || helpPopup.opened
 
     function loadTabletIntoForm(tablet) {
         editingOriginalName = tablet.name || ""
@@ -61,8 +102,7 @@ ApplicationWindow {
         hostField.text = tablet.host || ""
         tcpField.text = tablet.tcp || ""
         portField.text = String(tablet.port || 2002)
-        formOrientation = tablet.orientation || "auto"
-        formStretch = Boolean(tablet.stretch)
+        formStretch = tablet.stretch === undefined ? true : Boolean(tablet.stretch)
         formDefault = Boolean(tablet.isDefault)
         backend.clearTestMessage()
     }
@@ -74,12 +114,11 @@ ApplicationWindow {
         hostField.text = "root@10.11.99.1"
         tcpField.text = "10.11.99.1:2002"
         portField.text = "2002"
-        formOrientation = "auto"
-        formStretch = false
+        formStretch = true
         formDefault = !backend.hasConfiguredTablet
         backend.clearTestMessage()
         if (activeTab === 1)
-            nameField.forceActiveFocus()
+            nameField.focusInput()
     }
 
     function syncFormSelection() {
@@ -88,7 +127,6 @@ ApplicationWindow {
                 startNewTabletForm()
             return
         }
-        // Keep current edited tablet if it still exists, otherwise load default/first.
         for (let i = 0; i < backend.tablets.length; ++i) {
             if (backend.tablets[i].name === editingOriginalName) {
                 loadTabletIntoForm(backend.tablets[i])
@@ -102,6 +140,31 @@ ApplicationWindow {
             }
         }
         loadTabletIntoForm(backend.tablets[0])
+    }
+
+    function saveCurrentForm() {
+        const wasEmpty = !backend.hasConfiguredTablet
+        const parsedPort = parseInt(portField.text, 10)
+        const ok = backend.saveTablet(
+            win.editingOriginalName,
+            nameField.text,
+            win.formMode,
+            hostField.text,
+            tcpField.text,
+            isNaN(parsedPort) ? 2002 : parsedPort,
+            win.formStretch,
+            win.formDefault
+        )
+        if (ok) {
+            win.editingOriginalName = nameField.text.trim()
+            if (wasEmpty)
+                win.activeTab = 0
+        }
+    }
+
+    function initialLetter(cls, title) {
+        const src = (cls || title || "?").trim()
+        return src.length > 0 ? src.charAt(0).toUpperCase() : "?"
     }
 
     Component.onCompleted: syncFormSelection()
@@ -130,15 +193,36 @@ ApplicationWindow {
             win.requestActivate()
             backend.refreshWindows()
         }
+        function onTargetActivated() {
+            if (backend.autoCloseOnTarget)
+                Qt.quit()
+        }
     }
 
     Shortcut { sequence: "1"; enabled: !win.typing; onActivated: win.activeTab = 0 }
     Shortcut { sequence: "2"; enabled: !win.typing; onActivated: win.activeTab = 1 }
-    Shortcut { sequence: "P"; enabled: !win.typing && win.activeTab === 0 && backend.hasConfiguredTablet && !backend.busy; onActivated: backend.startPick() }
     Shortcut { sequence: "D"; enabled: !win.typing && win.activeTab === 0 && backend.hasConfiguredTablet && !backend.busy; onActivated: backend.startDesktop() }
+    Shortcut { sequence: "P"; enabled: !win.typing && win.activeTab === 0 && backend.hasConfiguredTablet && !backend.busy; onActivated: backend.startPick() }
     Shortcut { sequence: "S"; enabled: !win.typing && backend.running && !backend.busy; onActivated: backend.stopSession() }
     Shortcut { sequence: "R"; enabled: !win.typing && win.activeTab === 0; onActivated: { backend.refreshWindows(); backend.refreshStatus() } }
-    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: helpPopup.open() }
+    Shortcut {
+        sequence: "Down"
+        enabled: !win.typing && win.activeTab === 0 && backend.windows.length > 0
+        onActivated: win.highlightedWindow = Math.min(backend.windows.length - 1, win.highlightedWindow + 1)
+    }
+    Shortcut {
+        sequence: "Up"
+        enabled: !win.typing && win.activeTab === 0 && backend.windows.length > 0
+        onActivated: win.highlightedWindow = Math.max(0, win.highlightedWindow - 1)
+    }
+    Shortcut {
+        sequence: "Return"
+        enabled: !win.typing && win.activeTab === 0 && win.highlightedWindow >= 0 && win.highlightedWindow < backend.windows.length && !backend.busy
+        onActivated: backend.startWindow(backend.windows[win.highlightedWindow].address)
+    }
+    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: win.helpVisible = true }
+    Shortcut { sequence: "Escape"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
+    Shortcut { sequence: "Escape"; enabled: !win.typing && !win.helpVisible; onActivated: Qt.quit() }
     Shortcut { sequence: "Q"; enabled: !win.typing; onActivated: Qt.quit() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
 
@@ -151,46 +235,53 @@ ApplicationWindow {
             anchors.fill: parent
             spacing: 0
 
-            // Header bar with live status pill and Target / Settings switcher.
+            // Compact Omarchy header bar
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: 56
-                color: win.surfaceColor
+                Layout.preferredHeight: 48
+                color: win.chromeBg
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 18
-                    anchors.rightMargin: 14
-                    spacing: 12
+                    anchors.leftMargin: 16
+                    anchors.rightMargin: 12
+                    spacing: 10
+
+                    VectorIcon {
+                        pathData: win.icons.pen
+                        iconColor: backend.connected ? theme.accent : theme.foreground
+                        implicitWidth: 16
+                        implicitHeight: 16
+                    }
 
                     Label {
                         text: "reMarkable Pad"
-                        font.pixelSize: 16
+                        font.pixelSize: 14
                         font.weight: Font.DemiBold
                         color: theme.foreground
                     }
 
-                    // Live connection badge
+                    // Subtle live status pill
                     Rectangle {
                         objectName: "statusPill"
-                        Layout.preferredHeight: 24
-                        implicitWidth: statusRow.implicitWidth + 16
-                        radius: Math.min(12, Math.max(4, theme.radius))
+                        Layout.preferredHeight: 20
+                        implicitWidth: statusPillRow.implicitWidth + 12
+                        radius: 10
                         color: backend.connected
-                               ? Qt.rgba(win.successColor.r, win.successColor.g, win.successColor.b, 0.18)
+                               ? Qt.alpha(win.successColor, 0.16)
                                : (backend.running
-                                  ? Qt.rgba(win.warnColor.r, win.warnColor.g, win.warnColor.b, 0.18)
-                                  : Qt.rgba(win.mutedText.r, win.mutedText.g, win.mutedText.b, 0.14))
+                                  ? Qt.alpha(win.warnColor, 0.16)
+                                  : Qt.alpha(theme.foreground, 0.08))
 
                         RowLayout {
-                            id: statusRow
+                            id: statusPillRow
                             anchors.centerIn: parent
-                            spacing: 6
+                            spacing: 5
 
                             Rectangle {
-                                Layout.preferredWidth: 7
-                                Layout.preferredHeight: 7
-                                radius: 3.5
+                                Layout.preferredWidth: 6
+                                Layout.preferredHeight: 6
+                                radius: 3
                                 color: backend.connected
                                        ? win.successColor
                                        : (backend.running ? win.warnColor : win.mutedText)
@@ -199,8 +290,8 @@ ApplicationWindow {
                             Label {
                                 text: backend.connected
                                       ? qsTr("Connected")
-                                      : (backend.running ? qsTr("Waiting for tablet") : qsTr("Stopped"))
-                                font.pixelSize: 12
+                                      : (backend.running ? qsTr("Waiting") : qsTr("Stopped"))
+                                font.pixelSize: 11
                                 font.weight: Font.Medium
                                 color: backend.connected
                                        ? win.successColor
@@ -211,78 +302,102 @@ ApplicationWindow {
 
                     Item { Layout.fillWidth: true }
 
-                    // Segmented tab switcher
+                    // Flat hairline segmented tab switcher
                     Rectangle {
-                        Layout.preferredHeight: 36
-                        implicitWidth: tabRow.implicitWidth + 8
-                        radius: Math.min(6, theme.radius)
+                        Layout.preferredHeight: 28
+                        implicitWidth: segRow.implicitWidth + 4
+                        radius: win.controlRadius
                         color: theme.background
-                        border.color: win.subtleBorder
                         border.width: 1
+                        border.color: win.hairline
 
                         RowLayout {
-                            id: tabRow
+                            id: segRow
                             anchors.centerIn: parent
-                            spacing: 4
+                            spacing: 2
 
-                            Button {
+                            Rectangle {
                                 objectName: "targetTabButton"
-                                flat: win.activeTab !== 0
-                                highlighted: win.activeTab === 0
-                                Layout.preferredHeight: 28
-                                topInset: 0
-                                bottomInset: 0
-                                leftPadding: 14
-                                rightPadding: 14
-                                topPadding: 0
-                                bottomPadding: 0
-                                Material.roundedScale: theme.radius
-                                onClicked: {
-                                    win.activeTab = 0
-                                    backend.refreshWindows()
-                                }
-                                contentItem: Label {
+                                Layout.preferredHeight: 22
+                                implicitWidth: targetTabLbl.implicitWidth + 20
+                                radius: Math.max(2, win.controlRadius - 2)
+                                color: win.activeTab === 0
+                                       ? theme.accent
+                                       : (targetTabMouse.containsMouse ? win.hoverFill : "transparent")
+
+                                Label {
+                                    id: targetTabLbl
+                                    anchors.centerIn: parent
                                     text: qsTr("Target")
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                     font.weight: win.activeTab === 0 ? Font.DemiBold : Font.Normal
                                     color: win.activeTab === 0 ? theme.accentForeground : theme.foreground
                                 }
+
+                                MouseArea {
+                                    id: targetTabMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        win.activeTab = 0
+                                        backend.refreshWindows()
+                                    }
+                                }
                             }
 
-                            Button {
+                            Rectangle {
                                 objectName: "settingsTabButton"
-                                flat: win.activeTab !== 1
-                                highlighted: win.activeTab === 1
-                                Layout.preferredHeight: 28
-                                topInset: 0
-                                bottomInset: 0
-                                leftPadding: 14
-                                rightPadding: 14
-                                topPadding: 0
-                                bottomPadding: 0
-                                Material.roundedScale: theme.radius
-                                onClicked: win.activeTab = 1
-                                contentItem: Label {
+                                Layout.preferredHeight: 22
+                                implicitWidth: settingsTabLbl.implicitWidth + 20
+                                radius: Math.max(2, win.controlRadius - 2)
+                                color: win.activeTab === 1
+                                       ? theme.accent
+                                       : (settingsTabMouse.containsMouse ? win.hoverFill : "transparent")
+
+                                Label {
+                                    id: settingsTabLbl
+                                    anchors.centerIn: parent
                                     text: qsTr("Settings")
-                                    horizontalAlignment: Text.AlignHCenter
-                                    verticalAlignment: Text.AlignVCenter
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                     font.weight: win.activeTab === 1 ? Font.DemiBold : Font.Normal
                                     color: win.activeTab === 1 ? theme.accentForeground : theme.foreground
+                                }
+
+                                MouseArea {
+                                    id: settingsTabMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.activeTab = 1
                                 }
                             }
                         }
                     }
 
-                    ToolButton {
+                    // Subtle shortcuts trigger
+                    Rectangle {
                         objectName: "helpButton"
-                        text: "?"
-                        font.pixelSize: 14
-                        font.weight: Font.DemiBold
-                        Material.roundedScale: theme.radius
-                        onClicked: helpPopup.open()
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        radius: win.controlRadius
+                        color: helpBtnMouse.containsMouse ? win.hoverFill : "transparent"
+
+                        Label {
+                            anchors.centerIn: parent
+                            text: "?"
+                            font.pixelSize: 13
+                            font.weight: Font.DemiBold
+                            color: win.mutedText
+                        }
+
+                        MouseArea {
+                            id: helpBtnMouse
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.helpVisible = !win.helpVisible
+                        }
                     }
                 }
 
@@ -291,11 +406,11 @@ ApplicationWindow {
                     anchors.right: parent.right
                     anchors.bottom: parent.bottom
                     height: 1
-                    color: win.subtleBorder
+                    color: win.hairline
                 }
             }
 
-            // Main content area: Target selection (0) or Settings (1).
+            // Main content stack
             StackLayout {
                 objectName: "tabStack"
                 Layout.fillWidth: true
@@ -304,20 +419,36 @@ ApplicationWindow {
 
                 // PAGE 0: TARGET SELECTION
                 Item {
-                    // Empty state when no reMarkable has been configured yet.
+                    // Empty state when no reMarkable is configured
                     ColumnLayout {
                         objectName: "unconfiguredNotice"
                         anchors.centerIn: parent
-                        width: Math.min(parent.width - 64, 420)
-                        spacing: 14
+                        width: Math.min(parent.width - 64, 360)
+                        spacing: 12
                         visible: !backend.hasConfiguredTablet
+
+                        Rectangle {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 44
+                            Layout.preferredHeight: 44
+                            radius: win.cardRadius
+                            color: Qt.alpha(theme.accent, 0.14)
+
+                            VectorIcon {
+                                anchors.centerIn: parent
+                                pathData: win.icons.pen
+                                iconColor: theme.accent
+                                implicitWidth: 20
+                                implicitHeight: 20
+                            }
+                        }
 
                         Label {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
                             text: qsTr("Configure a reMarkable to connect to first")
-                            font.pixelSize: 19
+                            font.pixelSize: 16
                             font.weight: Font.DemiBold
                             color: theme.foreground
                         }
@@ -326,56 +457,69 @@ ApplicationWindow {
                             Layout.fillWidth: true
                             horizontalAlignment: Text.AlignHCenter
                             wrapMode: Text.Wrap
-                            text: qsTr("Add your tablet's SSH host or TCP address in Settings. The same configuration file is shared with the rmpad CLI.")
-                            font.pixelSize: 13
+                            text: qsTr("Add your tablet's SSH host or TCP address in Settings. The same config file is shared with the rmpad CLI.")
+                            font.pixelSize: 12
                             color: win.mutedText
                         }
 
-                        Button {
+                        Rectangle {
                             objectName: "goToSettingsButton"
                             Layout.alignment: Qt.AlignHCenter
                             Layout.topMargin: 6
-                            highlighted: true
-                            Material.roundedScale: theme.radius
-                            onClicked: win.activeTab = 1
-                            contentItem: Label {
+                            Layout.preferredHeight: 34
+                            implicitWidth: goSetLbl.implicitWidth + 32
+                            radius: win.controlRadius
+                            color: goSetMouse.containsMouse ? Qt.lighter(theme.accent, 1.06) : theme.accent
+
+                            Label {
+                                id: goSetLbl
+                                anchors.centerIn: parent
                                 text: qsTr("Open Settings")
-                                horizontalAlignment: Text.AlignHCenter
-                                verticalAlignment: Text.AlignVCenter
-                                color: theme.accentForeground
+                                font.pixelSize: 13
                                 font.weight: Font.DemiBold
+                                color: theme.accentForeground
+                            }
+
+                            MouseArea {
+                                id: goSetMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.activeTab = 1
                             }
                         }
                     }
 
-                    // Target controls when at least one tablet is configured.
+                    // Target selection UI when at least one tablet is configured
                     ColumnLayout {
                         objectName: "targetControls"
                         anchors.fill: parent
-                        anchors.margins: 20
-                        spacing: 16
+                        anchors.margins: 16
+                        spacing: 14
                         visible: backend.hasConfiguredTablet
 
-                        // Active connection banner (visible while rmpad daemon is running).
+                        // Active session status banner
                         Rectangle {
                             objectName: "activeSessionBanner"
                             Layout.fillWidth: true
                             visible: backend.running
-                            implicitHeight: bannerRow.implicitHeight + 24
-                            radius: Math.min(8, theme.radius)
-                            color: win.surfaceColor
-                            border.color: backend.connected ? win.successColor : win.warnColor
+                            implicitHeight: bannerRow.implicitHeight + 20
+                            radius: win.cardRadius
+                            color: win.cardBg
                             border.width: 1
+                            border.color: backend.connected
+                                          ? Qt.alpha(win.successColor, 0.55)
+                                          : Qt.alpha(win.warnColor, 0.55)
 
                             RowLayout {
                                 id: bannerRow
                                 anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 12
+                                anchors.margins: 10
+                                spacing: 10
 
                                 ColumnLayout {
                                     Layout.fillWidth: true
-                                    spacing: 3
+                                    spacing: 2
 
                                     Label {
                                         Layout.fillWidth: true
@@ -383,7 +527,7 @@ ApplicationWindow {
                                         text: backend.connected
                                               ? qsTr("Active on %1").arg(backend.activeTablet)
                                               : qsTr("Waiting for Pad Mode on %1").arg(backend.activeTablet)
-                                        font.pixelSize: 14
+                                        font.pixelSize: 13
                                         font.weight: Font.DemiBold
                                         color: theme.foreground
                                     }
@@ -392,154 +536,269 @@ ApplicationWindow {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
                                         text: backend.mappedRect !== ""
-                                              ? qsTr("Target: %1 (%2)").arg(backend.targetLabel).arg(backend.mappedRect)
-                                              : qsTr("Target: %1").arg(backend.targetLabel)
+                                              ? qsTr("%1 · %2").arg(backend.targetLabel).arg(backend.mappedRect)
+                                              : backend.targetLabel
                                         font.pixelSize: 12
-                                        color: win.mutedText
-                                    }
-
-                                    Label {
-                                        Layout.fillWidth: true
-                                        wrapMode: Text.Wrap
-                                        text: qsTr("Closing this window keeps the connection running in the background.")
-                                        font.pixelSize: 11
                                         color: win.mutedText
                                     }
                                 }
 
-                                Button {
+                                Rectangle {
                                     objectName: "stopButton"
-                                    enabled: !backend.busy
-                                    leftPadding: 18
-                                    rightPadding: 18
-                                    Material.roundedScale: theme.radius
-                                    onClicked: backend.stopSession()
-                                    contentItem: Label {
-                                        text: qsTr("Stop")
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                        color: win.errorColor
-                                        font.weight: Font.DemiBold
+                                    Layout.preferredHeight: 30
+                                    implicitWidth: stopRow.implicitWidth + 20
+                                    radius: win.controlRadius
+                                    color: stopMouse.containsMouse
+                                           ? Qt.alpha(win.errorColor, 0.22)
+                                           : Qt.alpha(win.errorColor, 0.12)
+                                    border.width: 1
+                                    border.color: Qt.alpha(win.errorColor, 0.38)
+                                    opacity: backend.busy ? 0.5 : 1.0
+
+                                    RowLayout {
+                                        id: stopRow
+                                        anchors.centerIn: parent
+                                        spacing: 6
+
+                                        VectorIcon {
+                                            pathData: win.icons.stop
+                                            iconColor: win.errorColor
+                                            implicitWidth: 11
+                                            implicitHeight: 11
+                                        }
+
+                                        Label {
+                                            text: qsTr("Stop")
+                                            font.pixelSize: 12
+                                            font.weight: Font.DemiBold
+                                            color: win.errorColor
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: stopMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: !backend.busy
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: backend.stopSession()
                                     }
                                 }
                             }
                         }
 
-                        // Tablet selector row
+                        // Compact tablet chip selector (only shown when multiple tablets exist)
                         RowLayout {
                             Layout.fillWidth: true
-                            spacing: 10
+                            spacing: 6
+                            visible: backend.tablets.length > 1
 
                             Label {
                                 text: qsTr("Tablet")
-                                font.pixelSize: 13
+                                font.pixelSize: 11
                                 font.weight: Font.Medium
                                 color: win.mutedText
                             }
 
-                            ComboBox {
-                                objectName: "tabletSelector"
+                            Flickable {
                                 Layout.fillWidth: true
-                                Material.roundedScale: theme.radius
-                                model: {
-                                    let names = []
-                                    for (let i = 0; i < backend.tablets.length; ++i)
-                                        names.push(backend.tablets[i].name)
-                                    return names
-                                }
-                                currentIndex: {
-                                    for (let i = 0; i < backend.tablets.length; ++i) {
-                                        if (backend.tablets[i].name === backend.selectedTablet)
-                                            return i
+                                Layout.preferredHeight: 28
+                                clip: true
+                                contentWidth: chipRow.implicitWidth
+                                contentHeight: 28
+
+                                Row {
+                                    id: chipRow
+                                    spacing: 6
+
+                                    Repeater {
+                                        model: backend.tablets
+
+                                        Rectangle {
+                                            required property var modelData
+                                            readonly property bool isSelected: modelData.name === backend.selectedTablet
+                                            height: 26
+                                            width: chipLbl.implicitWidth + 20
+                                            radius: win.controlRadius
+                                            color: isSelected
+                                                   ? Qt.alpha(theme.accent, 0.16)
+                                                   : (chipMouse.containsMouse ? win.hoverFill : win.cardBg)
+                                            border.width: 1
+                                            border.color: isSelected ? theme.accent : win.hairline
+
+                                            Label {
+                                                id: chipLbl
+                                                anchors.centerIn: parent
+                                                text: modelData.name
+                                                font.pixelSize: 12
+                                                font.weight: isSelected ? Font.DemiBold : Font.Normal
+                                                color: isSelected ? theme.accent : theme.foreground
+                                            }
+
+                                            MouseArea {
+                                                id: chipMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: backend.selectedTablet = modelData.name
+                                            }
+                                        }
                                     }
-                                    return 0
-                                }
-                                onActivated: function(idx) {
-                                    if (idx >= 0 && idx < backend.tablets.length)
-                                        backend.selectedTablet = backend.tablets[idx].name
                                 }
                             }
                         }
 
-                        // Primary target mode buttons
-                        ColumnLayout {
+                        // Display & screen region target tiles
+                        RowLayout {
                             Layout.fillWidth: true
-                            spacing: 8
+                            spacing: 10
 
-                            Label {
+                            // Whole Desktop card
+                            Rectangle {
+                                id: deskCard
+                                objectName: "wholeDesktopButton"
+                                readonly property bool isCurrent: backend.running && backend.targetKind === "desktop"
                                 Layout.fillWidth: true
-                                text: backend.running ? qsTr("Switch input target") : qsTr("Choose input target")
-                                font.pixelSize: 13
-                                font.weight: Font.DemiBold
-                                color: theme.foreground
-                            }
+                                Layout.preferredHeight: 62
+                                radius: win.cardRadius
+                                color: deskCard.isCurrent
+                                       ? Qt.alpha(theme.accent, 0.14)
+                                       : (deskMouse.containsMouse ? win.hoverFill : win.cardBg)
+                                border.width: 1
+                                border.color: deskCard.isCurrent
+                                              ? theme.accent
+                                              : (deskMouse.containsMouse ? Qt.alpha(theme.foreground, 0.25) : win.hairline)
+                                opacity: (backend.busy || backend.picking) ? 0.55 : 1.0
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: 10
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
 
-                                Button {
-                                    objectName: "pickRegionButton"
-                                    Layout.fillWidth: true
-                                    Layout.preferredHeight: 54
-                                    highlighted: true
-                                    enabled: !backend.busy && !backend.picking
-                                    Material.roundedScale: theme.radius
-                                    onClicked: backend.startPick()
+                                    Rectangle {
+                                        Layout.preferredWidth: 34
+                                        Layout.preferredHeight: 34
+                                        radius: win.controlRadius
+                                        color: deskCard.isCurrent
+                                               ? Qt.alpha(theme.accent, 0.2)
+                                               : Qt.alpha(theme.foreground, 0.06)
 
-                                    contentItem: ColumnLayout {
-                                        spacing: 2
-                                        Label {
-                                            Layout.fillWidth: true
-                                            horizontalAlignment: Text.AlignHCenter
-                                            text: qsTr("Pick Region or Window")
-                                            font.pixelSize: 14
-                                            font.weight: Font.DemiBold
-                                            color: theme.accentForeground
-                                        }
-                                        Label {
-                                            Layout.fillWidth: true
-                                            horizontalAlignment: Text.AlignHCenter
-                                            text: qsTr("Drag a region, or click any window or monitor")
-                                            font.pixelSize: 11
-                                            opacity: 0.85
-                                            color: theme.accentForeground
-                                            elide: Text.ElideRight
+                                        VectorIcon {
+                                            anchors.centerIn: parent
+                                            pathData: win.icons.monitor
+                                            iconColor: deskCard.isCurrent ? theme.accent : theme.foreground
+                                            implicitWidth: 18
+                                            implicitHeight: 18
                                         }
                                     }
-                                }
 
-                                Button {
-                                    objectName: "wholeDesktopButton"
-                                    Layout.preferredWidth: 185
-                                    Layout.preferredHeight: 54
-                                    enabled: !backend.busy && !backend.picking
-                                    Material.roundedScale: theme.radius
-                                    onClicked: backend.startDesktop()
-
-                                    contentItem: ColumnLayout {
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
                                         spacing: 2
+
                                         Label {
                                             Layout.fillWidth: true
-                                            horizontalAlignment: Text.AlignHCenter
+                                            elide: Text.ElideRight
                                             text: qsTr("Whole Desktop")
-                                            font.pixelSize: 14
+                                            font.pixelSize: 13
                                             font.weight: Font.DemiBold
                                             color: theme.foreground
                                         }
+
                                         Label {
                                             Layout.fillWidth: true
-                                            horizontalAlignment: Text.AlignHCenter
+                                            elide: Text.ElideRight
                                             text: qsTr("Full display area")
                                             font.pixelSize: 11
                                             color: win.mutedText
                                         }
                                     }
                                 }
+
+                                MouseArea {
+                                    id: deskMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !backend.busy && !backend.picking
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.startDesktop()
+                                }
+                            }
+
+                            // Pick Region card
+                            Rectangle {
+                                id: pickCard
+                                objectName: "pickRegionButton"
+                                readonly property bool isCurrent: backend.running && backend.targetKind === "region"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 62
+                                radius: win.cardRadius
+                                color: pickCard.isCurrent
+                                       ? Qt.alpha(theme.accent, 0.14)
+                                       : (pickMouse.containsMouse ? win.hoverFill : win.cardBg)
+                                border.width: 1
+                                border.color: pickCard.isCurrent
+                                              ? theme.accent
+                                              : (pickMouse.containsMouse ? Qt.alpha(theme.foreground, 0.25) : win.hairline)
+                                opacity: (backend.busy || backend.picking) ? 0.55 : 1.0
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 34
+                                        Layout.preferredHeight: 34
+                                        radius: win.controlRadius
+                                        color: Qt.alpha(theme.accent, 0.14)
+
+                                        VectorIcon {
+                                            anchors.centerIn: parent
+                                            pathData: win.icons.crop
+                                            iconColor: theme.accent
+                                            implicitWidth: 18
+                                            implicitHeight: 18
+                                        }
+                                    }
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: qsTr("Pick Region")
+                                            font.pixelSize: 13
+                                            font.weight: Font.DemiBold
+                                            color: theme.foreground
+                                        }
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                            text: qsTr("Drag box on screen")
+                                            font.pixelSize: 11
+                                            color: win.mutedText
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: pickMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: !backend.busy && !backend.picking
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.startPick()
+                                }
                             }
                         }
 
-                        // Open Hyprland windows list for direct app locking
+                        // Open Windows list across all workspaces
                         ColumnLayout {
                             Layout.fillWidth: true
                             Layout.fillHeight: true
@@ -547,27 +806,48 @@ ApplicationWindow {
 
                             RowLayout {
                                 Layout.fillWidth: true
+                                spacing: 8
+
                                 Label {
-                                    text: qsTr("Or lock directly to an open window")
-                                    font.pixelSize: 13
-                                    font.weight: Font.Medium
+                                    text: qsTr("Open Windows")
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
                                     color: win.mutedText
                                 }
+
+                                Label {
+                                    visible: backend.tablets.length === 1
+                                    text: "· " + backend.selectedTablet
+                                    font.pixelSize: 12
+                                    color: win.mutedText
+                                }
+
                                 Item { Layout.fillWidth: true }
-                                Button {
+
+                                Rectangle {
                                     objectName: "refreshWindowsButton"
-                                    flat: true
-                                    Layout.preferredHeight: 28
-                                    Material.roundedScale: theme.radius
-                                    onClicked: {
-                                        backend.refreshWindows()
-                                        backend.refreshStatus()
+                                    Layout.preferredWidth: 26
+                                    Layout.preferredHeight: 26
+                                    radius: win.controlRadius
+                                    color: refreshMouse.containsMouse ? win.hoverFill : "transparent"
+
+                                    VectorIcon {
+                                        anchors.centerIn: parent
+                                        pathData: win.icons.refresh
+                                        iconColor: win.mutedText
+                                        implicitWidth: 14
+                                        implicitHeight: 14
                                     }
-                                    contentItem: Label {
-                                        text: qsTr("Refresh")
-                                        font.pixelSize: 12
-                                        color: theme.accent
-                                        verticalAlignment: Text.AlignVCenter
+
+                                    MouseArea {
+                                        id: refreshMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            backend.refreshWindows()
+                                            backend.refreshStatus()
+                                        }
                                     }
                                 }
                             }
@@ -575,10 +855,10 @@ ApplicationWindow {
                             Rectangle {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
-                                radius: Math.min(6, theme.radius)
-                                color: win.surfaceColor
-                                border.color: win.subtleBorder
+                                radius: win.cardRadius
+                                color: win.cardBg
                                 border.width: 1
+                                border.color: win.hairline
 
                                 ListView {
                                     id: windowList
@@ -590,23 +870,59 @@ ApplicationWindow {
                                     model: backend.windows
 
                                     delegate: Rectangle {
+                                        required property int index
                                         required property var modelData
                                         readonly property bool isActiveTarget: backend.running
                                             && backend.targetKind === "window"
                                             && backend.targetValue === modelData.address
+                                        readonly property bool isHighlighted: index === win.highlightedWindow
 
                                         width: windowList.width
-                                        height: 44
-                                        radius: Math.min(4, theme.radius)
+                                        height: 50
+                                        radius: win.controlRadius
                                         color: isActiveTarget
-                                               ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16)
-                                               : (winMouse.containsMouse ? win.subtleBorder : "transparent")
+                                               ? Qt.alpha(theme.accent, 0.14)
+                                               : ((winMouse.containsMouse || isHighlighted) ? win.hoverFill : "transparent")
+                                        border.width: (isActiveTarget || isHighlighted) ? 1 : 0
+                                        border.color: isActiveTarget ? theme.accent : win.hairline
 
                                         RowLayout {
                                             anchors.fill: parent
-                                            anchors.leftMargin: 12
-                                            anchors.rightMargin: 12
+                                            anchors.leftMargin: 10
+                                            anchors.rightMargin: 10
                                             spacing: 10
+
+                                            // App icon with crisp monogram fallback
+                                            Rectangle {
+                                                Layout.preferredWidth: 30
+                                                Layout.preferredHeight: 30
+                                                radius: win.controlRadius
+                                                color: appIconImg.hasRealIcon
+                                                       ? "transparent"
+                                                       : Qt.alpha(theme.accent, 0.14)
+
+                                                Image {
+                                                    id: appIconImg
+                                                    readonly property bool hasRealIcon: status === Image.Ready && implicitWidth > 4
+                                                    anchors.centerIn: parent
+                                                    width: 24
+                                                    height: 24
+                                                    sourceSize.width: 24
+                                                    sourceSize.height: 24
+                                                    smooth: true
+                                                    source: "image://appicon/" + encodeURIComponent(modelData.className || "")
+                                                    visible: hasRealIcon
+                                                }
+
+                                                Label {
+                                                    anchors.centerIn: parent
+                                                    visible: !appIconImg.hasRealIcon
+                                                    text: win.initialLetter(modelData.className, modelData.title)
+                                                    font.pixelSize: 13
+                                                    font.weight: Font.DemiBold
+                                                    color: theme.accent
+                                                }
+                                            }
 
                                             ColumnLayout {
                                                 Layout.fillWidth: true
@@ -617,7 +933,7 @@ ApplicationWindow {
                                                     elide: Text.ElideRight
                                                     text: modelData.title !== "" ? modelData.title : modelData.className
                                                     font.pixelSize: 13
-                                                    font.weight: isActiveTarget ? Font.DemiBold : Font.Normal
+                                                    font.weight: Font.Medium
                                                     color: theme.foreground
                                                 }
 
@@ -630,12 +946,24 @@ ApplicationWindow {
                                                 }
                                             }
 
-                                            Label {
-                                                visible: isActiveTarget
-                                                text: qsTr("Active")
-                                                font.pixelSize: 11
-                                                font.weight: Font.DemiBold
-                                                color: theme.accent
+                                            // Workspace badge
+                                            Rectangle {
+                                                visible: modelData.workspace > 0
+                                                Layout.preferredHeight: 20
+                                                implicitWidth: wsLbl.implicitWidth + 12
+                                                radius: Math.min(4, win.controlRadius)
+                                                color: isActiveTarget
+                                                       ? Qt.alpha(theme.accent, 0.22)
+                                                       : Qt.alpha(theme.foreground, 0.07)
+
+                                                Label {
+                                                    id: wsLbl
+                                                    anchors.centerIn: parent
+                                                    text: qsTr("WS %1").arg(modelData.workspace)
+                                                    font.pixelSize: 10
+                                                    font.weight: Font.Medium
+                                                    color: isActiveTarget ? theme.accent : win.mutedText
+                                                }
                                             }
                                         }
 
@@ -645,6 +973,7 @@ ApplicationWindow {
                                             hoverEnabled: true
                                             enabled: !backend.busy && !backend.picking
                                             cursorShape: Qt.PointingHandCursor
+                                            onEntered: win.highlightedWindow = index
                                             onClicked: backend.startWindow(modelData.address)
                                         }
                                     }
@@ -654,7 +983,7 @@ ApplicationWindow {
                                     anchors.centerIn: parent
                                     visible: windowList.count === 0
                                     text: qsTr("No open windows detected")
-                                    font.pixelSize: 13
+                                    font.pixelSize: 12
                                     color: win.mutedText
                                 }
                             }
@@ -664,354 +993,444 @@ ApplicationWindow {
 
                 // PAGE 1: SETTINGS (edits ~/.config/rmpad/config.json directly)
                 Item {
-                    RowLayout {
+                    Flickable {
                         anchors.fill: parent
-                        spacing: 0
+                        clip: true
+                        contentWidth: width
+                        contentHeight: settingsCol.implicitHeight + 32
 
-                        // Left column: saved tablets list
-                        Rectangle {
-                            Layout.preferredWidth: 210
-                            Layout.fillHeight: true
-                            color: win.surfaceColor
+                        ColumnLayout {
+                            id: settingsCol
+                            x: 20
+                            y: 16
+                            width: parent.width - 40
+                            spacing: 14
 
-                            ColumnLayout {
-                                anchors.fill: parent
-                                anchors.margins: 12
-                                spacing: 8
+                            // Compact horizontal tablet strip at top (zero sidebar cramping)
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 6
 
-                                RowLayout {
+                                Flickable {
                                     Layout.fillWidth: true
-                                    Label {
-                                        text: qsTr("Tablets")
-                                        font.pixelSize: 13
-                                        font.weight: Font.DemiBold
-                                        color: theme.foreground
-                                    }
-                                    Item { Layout.fillWidth: true }
-                                    Button {
-                                        objectName: "addTabletButton"
-                                        flat: true
-                                        Layout.preferredHeight: 28
-                                        Material.roundedScale: theme.radius
-                                        onClicked: win.startNewTabletForm()
-                                        contentItem: Label {
-                                            text: qsTr("+ Add")
-                                            font.pixelSize: 12
-                                            font.weight: Font.DemiBold
-                                            color: theme.accent
-                                            verticalAlignment: Text.AlignVCenter
-                                        }
-                                    }
-                                }
-
-                                ListView {
-                                    id: tabletList
-                                    objectName: "tabletList"
-                                    Layout.fillWidth: true
-                                    Layout.fillHeight: true
-                                    visible: backend.tablets.length > 0
+                                    Layout.preferredHeight: 30
                                     clip: true
-                                    spacing: 4
-                                    model: backend.tablets
+                                    contentWidth: savedChipsRow.implicitWidth
+                                    contentHeight: 30
 
-                                    delegate: Rectangle {
-                                        required property var modelData
-                                        readonly property bool selected: modelData.name === win.editingOriginalName
-                                        width: tabletList.width
-                                        height: 50
-                                        radius: Math.min(4, theme.radius)
-                                        color: selected
-                                               ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.16)
-                                               : (tabMouse.containsMouse ? win.subtleBorder : "transparent")
+                                    Row {
+                                        id: savedChipsRow
+                                        spacing: 6
 
-                                        ColumnLayout {
-                                            anchors.fill: parent
-                                            anchors.leftMargin: 10
-                                            anchors.rightMargin: 10
-                                            anchors.topMargin: 6
-                                            anchors.bottomMargin: 6
-                                            spacing: 2
+                                        Repeater {
+                                            model: backend.tablets
 
-                                            RowLayout {
-                                                Layout.fillWidth: true
-                                                spacing: 6
-                                                Label {
-                                                    Layout.fillWidth: true
-                                                    elide: Text.ElideRight
-                                                    text: modelData.name
-                                                    font.pixelSize: 13
-                                                    font.weight: Font.Medium
-                                                    color: theme.foreground
+                                            Rectangle {
+                                                required property var modelData
+                                                readonly property bool selected: modelData.name === win.editingOriginalName
+                                                height: 28
+                                                width: savedChipRow.implicitWidth + 18
+                                                radius: win.controlRadius
+                                                color: selected
+                                                       ? Qt.alpha(theme.accent, 0.16)
+                                                       : (savedChipMouse.containsMouse ? win.hoverFill : win.cardBg)
+                                                border.width: 1
+                                                border.color: selected ? theme.accent : win.hairline
+
+                                                Row {
+                                                    id: savedChipRow
+                                                    anchors.centerIn: parent
+                                                    spacing: 6
+
+                                                    Label {
+                                                        text: modelData.name
+                                                        font.pixelSize: 12
+                                                        font.weight: selected ? Font.DemiBold : Font.Normal
+                                                        color: selected ? theme.accent : theme.foreground
+                                                    }
+
+                                                    Label {
+                                                        visible: Boolean(modelData.isDefault) && backend.tablets.length > 1
+                                                        text: qsTr("Default")
+                                                        font.pixelSize: 10
+                                                        color: win.mutedText
+                                                        anchors.verticalCenter: parent.verticalCenter
+                                                    }
                                                 }
+
+                                                MouseArea {
+                                                    id: savedChipMouse
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
+                                                    onClicked: win.loadTabletIntoForm(modelData)
+                                                }
+                                            }
+                                        }
+
+                                        Rectangle {
+                                            objectName: "addTabletButton"
+                                            height: 28
+                                            width: addRow.implicitWidth + 16
+                                            radius: win.controlRadius
+                                            color: win.editingOriginalName === ""
+                                                   ? Qt.alpha(theme.accent, 0.14)
+                                                   : (addBtnMouse.containsMouse ? win.hoverFill : "transparent")
+                                            border.width: 1
+                                            border.color: win.editingOriginalName === "" ? theme.accent : win.hairline
+
+                                            Row {
+                                                id: addRow
+                                                anchors.centerIn: parent
+                                                spacing: 4
+
+                                                VectorIcon {
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    pathData: win.icons.plus
+                                                    iconColor: theme.accent
+                                                    implicitWidth: 12
+                                                    implicitHeight: 12
+                                                }
+
                                                 Label {
-                                                    visible: Boolean(modelData.isDefault)
-                                                    text: qsTr("Default")
-                                                    font.pixelSize: 10
-                                                    font.weight: Font.DemiBold
+                                                    text: qsTr("Add tablet")
+                                                    font.pixelSize: 12
+                                                    font.weight: Font.Medium
                                                     color: theme.accent
                                                 }
                                             }
 
-                                            Label {
-                                                Layout.fillWidth: true
-                                                elide: Text.ElideRight
-                                                text: modelData.mode === "tcp" ? modelData.tcp : modelData.host
-                                                font.pixelSize: 11
-                                                color: win.mutedText
+                                            MouseArea {
+                                                id: addBtnMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.startNewTabletForm()
                                             }
                                         }
-
-                                        MouseArea {
-                                            id: tabMouse
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: Qt.PointingHandCursor
-                                            onClicked: win.loadTabletIntoForm(modelData)
-                                        }
                                     }
-                                }
-
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 8
-                                    visible: backend.tablets.length === 0
-                                    wrapMode: Text.Wrap
-                                    text: qsTr("No reMarkable saved yet. Fill in the details on the right and click Save.")
-                                    font.pixelSize: 12
-                                    color: win.mutedText
-                                }
-
-                                Item {
-                                    Layout.fillHeight: true
-                                    visible: backend.tablets.length === 0
                                 }
                             }
 
                             Rectangle {
-                                anchors.top: parent.top
-                                anchors.bottom: parent.bottom
-                                anchors.right: parent.right
-                                width: 1
-                                color: win.subtleBorder
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 1
+                                color: win.hairline
                             }
-                        }
 
-                        // Right column: tablet form
-                        Flickable {
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            contentWidth: width
-                            contentHeight: formCol.implicitHeight + 40
+                            FormField {
+                                id: nameField
+                                objectName: "nameField"
+                                label: qsTr("Name")
+                                placeholderText: qsTr("Paper Pro")
+                                onAccepted: win.saveCurrentForm()
+                            }
 
-                            ColumnLayout {
-                                id: formCol
-                                x: 24
-                                y: 16
-                                width: parent.width - 48
-                                spacing: 10
+                            // Transport toggle row
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
 
                                 Label {
-                                    Layout.fillWidth: true
-                                    text: win.editingOriginalName === ""
-                                          ? qsTr("Add reMarkable")
-                                          : qsTr("Edit %1").arg(win.editingOriginalName)
-                                    font.pixelSize: 17
-                                    font.weight: Font.DemiBold
-                                    color: theme.foreground
-                                }
-
-                                TextField {
-                                    id: nameField
-                                    objectName: "nameField"
-                                    Layout.fillWidth: true
-                                    placeholderText: qsTr("Name (e.g. Paper Pro)")
-                                    Material.roundedScale: theme.radius
-                                }
-
-                                // Transport mode selector
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 8
-
-                                    Label {
-                                        text: qsTr("Connection")
-                                        font.pixelSize: 13
-                                        color: win.mutedText
-                                    }
-                                    Item { Layout.fillWidth: true }
-
-                                    Button {
-                                        objectName: "sshModeButton"
-                                        flat: win.formMode !== "ssh"
-                                        highlighted: win.formMode === "ssh"
-                                        Layout.preferredHeight: 30
-                                        topInset: 0
-                                        bottomInset: 0
-                                        leftPadding: 14
-                                        rightPadding: 14
-                                        Material.roundedScale: theme.radius
-                                        onClicked: win.formMode = "ssh"
-                                        contentItem: Label {
-                                            text: qsTr("SSH Tunnel")
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            font.pixelSize: 12
-                                            color: win.formMode === "ssh" ? theme.accentForeground : theme.foreground
-                                        }
-                                    }
-
-                                    Button {
-                                        objectName: "tcpModeButton"
-                                        flat: win.formMode !== "tcp"
-                                        highlighted: win.formMode === "tcp"
-                                        Layout.preferredHeight: 30
-                                        topInset: 0
-                                        bottomInset: 0
-                                        leftPadding: 14
-                                        rightPadding: 14
-                                        Material.roundedScale: theme.radius
-                                        onClicked: win.formMode = "tcp"
-                                        contentItem: Label {
-                                            text: qsTr("Direct TCP")
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            font.pixelSize: 12
-                                            color: win.formMode === "tcp" ? theme.accentForeground : theme.foreground
-                                        }
-                                    }
-                                }
-
-                                // SSH fields
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-                                    visible: win.formMode === "ssh"
-
-                                    TextField {
-                                        id: hostField
-                                        objectName: "hostField"
-                                        Layout.fillWidth: true
-                                        placeholderText: qsTr("SSH host (e.g. root@10.11.99.1)")
-                                        Material.roundedScale: theme.radius
-                                    }
-
-                                    TextField {
-                                        id: portField
-                                        objectName: "portField"
-                                        Layout.preferredWidth: 88
-                                        placeholderText: qsTr("Port")
-                                        inputMethodHints: Qt.ImhDigitsOnly
-                                        Material.roundedScale: theme.radius
-                                    }
-                                }
-
-                                // Direct TCP field
-                                TextField {
-                                    id: tcpField
-                                    objectName: "tcpField"
-                                    Layout.fillWidth: true
-                                    visible: win.formMode === "tcp"
-                                    placeholderText: qsTr("TCP address (e.g. 10.11.99.1:2002)")
-                                    Material.roundedScale: theme.radius
-                                }
-
-                                // Orientation selector
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: 10
-
-                                    Label {
-                                        text: qsTr("Orientation")
-                                        font.pixelSize: 13
-                                        color: win.mutedText
-                                    }
-
-                                    ComboBox {
-                                        objectName: "orientationBox"
-                                        Layout.fillWidth: true
-                                        Material.roundedScale: theme.radius
-                                        model: win.orientationLabels
-                                        currentIndex: Math.max(0, win.orientationValues.indexOf(win.formOrientation))
-                                        onActivated: function(idx) {
-                                            if (idx >= 0 && idx < win.orientationValues.length)
-                                                win.formOrientation = win.orientationValues[idx]
-                                        }
-                                    }
-                                }
-
-                                CheckBox {
-                                    objectName: "stretchCheck"
-                                    text: qsTr("Stretch tablet area to fill target")
-                                    checked: win.formStretch
-                                    onToggled: win.formStretch = checked
-                                }
-
-                                CheckBox {
-                                    objectName: "defaultCheck"
-                                    text: qsTr("Use as default tablet")
-                                    checked: win.formDefault
-                                    onToggled: win.formDefault = checked
-                                }
-
-                                // Test result line
-                                Label {
-                                    objectName: "testResultLabel"
-                                    Layout.fillWidth: true
-                                    visible: backend.testMessage !== ""
-                                    wrapMode: Text.Wrap
-                                    text: backend.testMessage
+                                    text: qsTr("Connection")
                                     font.pixelSize: 12
-                                    color: backend.testing ? win.mutedText : (backend.testSuccess ? win.successColor : win.errorColor)
+                                    font.weight: Font.Medium
+                                    color: Qt.alpha(theme.foreground, 0.72)
                                 }
 
-                                // Action buttons
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 4
-                                    spacing: 10
+                                Item { Layout.fillWidth: true }
 
-                                    Button {
-                                        objectName: "saveTabletButton"
-                                        highlighted: true
-                                        leftPadding: 20
-                                        rightPadding: 20
-                                        Material.roundedScale: theme.radius
-                                        onClicked: {
-                                            const wasEmpty = !backend.hasConfiguredTablet
-                                            const parsedPort = parseInt(portField.text, 10)
-                                            const ok = backend.saveTablet(
-                                                win.editingOriginalName,
-                                                nameField.text,
-                                                win.formMode,
-                                                hostField.text,
-                                                tcpField.text,
-                                                isNaN(parsedPort) ? 2002 : parsedPort,
-                                                win.formOrientation,
-                                                win.formStretch,
-                                                win.formDefault
-                                            )
-                                            if (ok) {
-                                                win.editingOriginalName = nameField.text.trim()
-                                                if (wasEmpty)
-                                                    win.activeTab = 0
+                                Rectangle {
+                                    Layout.preferredHeight: 28
+                                    implicitWidth: modeSegRow.implicitWidth + 4
+                                    radius: win.controlRadius
+                                    color: win.cardBg
+                                    border.width: 1
+                                    border.color: win.hairline
+
+                                    RowLayout {
+                                        id: modeSegRow
+                                        anchors.centerIn: parent
+                                        spacing: 2
+
+                                        Rectangle {
+                                            objectName: "sshModeButton"
+                                            Layout.preferredHeight: 22
+                                            implicitWidth: sshLbl.implicitWidth + 18
+                                            radius: Math.max(2, win.controlRadius - 2)
+                                            color: win.formMode === "ssh"
+                                                   ? theme.accent
+                                                   : (sshMouse.containsMouse ? win.hoverFill : "transparent")
+
+                                            Label {
+                                                id: sshLbl
+                                                anchors.centerIn: parent
+                                                text: qsTr("SSH Tunnel")
+                                                font.pixelSize: 12
+                                                font.weight: win.formMode === "ssh" ? Font.DemiBold : Font.Normal
+                                                color: win.formMode === "ssh" ? theme.accentForeground : theme.foreground
+                                            }
+
+                                            MouseArea {
+                                                id: sshMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.formMode = "ssh"
                                             }
                                         }
-                                        contentItem: Label {
-                                            text: qsTr("Save")
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            font.weight: Font.DemiBold
-                                            color: theme.accentForeground
+
+                                        Rectangle {
+                                            objectName: "tcpModeButton"
+                                            Layout.preferredHeight: 22
+                                            implicitWidth: tcpLbl.implicitWidth + 18
+                                            radius: Math.max(2, win.controlRadius - 2)
+                                            color: win.formMode === "tcp"
+                                                   ? theme.accent
+                                                   : (tcpMouse.containsMouse ? win.hoverFill : "transparent")
+
+                                            Label {
+                                                id: tcpLbl
+                                                anchors.centerIn: parent
+                                                text: qsTr("Direct TCP")
+                                                font.pixelSize: 12
+                                                font.weight: win.formMode === "tcp" ? Font.DemiBold : Font.Normal
+                                                color: win.formMode === "tcp" ? theme.accentForeground : theme.foreground
+                                            }
+
+                                            MouseArea {
+                                                id: tcpMouse
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: Qt.PointingHandCursor
+                                                onClicked: win.formMode = "tcp"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // SSH host + port fields
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                visible: win.formMode === "ssh"
+
+                                FormField {
+                                    id: hostField
+                                    objectName: "hostField"
+                                    Layout.fillWidth: true
+                                    label: qsTr("SSH Host")
+                                    placeholderText: qsTr("root@10.11.99.1")
+                                    onAccepted: win.saveCurrentForm()
+                                }
+
+                                FormField {
+                                    id: portField
+                                    objectName: "portField"
+                                    Layout.fillWidth: false
+                                    Layout.preferredWidth: 88
+                                    label: qsTr("Port")
+                                    placeholderText: "2002"
+                                    inputMethodHints: Qt.ImhDigitsOnly
+                                    onAccepted: win.saveCurrentForm()
+                                }
+                            }
+
+                            // Direct TCP field
+                            FormField {
+                                id: tcpField
+                                objectName: "tcpField"
+                                visible: win.formMode === "tcp"
+                                label: qsTr("TCP Address")
+                                placeholderText: qsTr("10.11.99.1:2002")
+                                onAccepted: win.saveCurrentForm()
+                            }
+
+                            // Clean hairline option rows
+                            Rectangle {
+                                objectName: "stretchRow"
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 42
+                                radius: win.controlRadius
+                                color: stretchMouse.containsMouse ? win.hoverFill : win.cardBg
+                                border.width: 1
+                                border.color: win.hairline
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 1
+
+                                        Label {
+                                            text: qsTr("Stretch to fill target")
+                                            font.pixelSize: 12
+                                            font.weight: Font.Medium
+                                            color: theme.foreground
+                                        }
+                                        Label {
+                                            text: qsTr("Reach every edge of the selected window or screen")
+                                            font.pixelSize: 11
+                                            color: win.mutedText
                                         }
                                     }
 
-                                    Button {
-                                        objectName: "testConnectionButton"
+                                    Rectangle {
+                                        Layout.preferredWidth: 18
+                                        Layout.preferredHeight: 18
+                                        radius: 4
+                                        color: win.formStretch ? theme.accent : "transparent"
+                                        border.width: 1.5
+                                        border.color: win.formStretch ? theme.accent : win.hairline
+
+                                        VectorIcon {
+                                            anchors.centerIn: parent
+                                            visible: win.formStretch
+                                            pathData: win.icons.check
+                                            iconColor: theme.accentForeground
+                                            implicitWidth: 12
+                                            implicitHeight: 12
+                                            strokeWidth: 2.4
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: stretchMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.formStretch = !win.formStretch
+                                }
+                            }
+
+                            Rectangle {
+                                objectName: "defaultRow"
+                                visible: backend.tablets.length > 1 || (backend.tablets.length === 1 && win.editingOriginalName === "")
+                                Layout.fillWidth: true
+                                Layout.preferredHeight: 38
+                                radius: win.controlRadius
+                                color: defMouse.containsMouse ? win.hoverFill : win.cardBg
+                                border.width: 1
+                                border.color: win.hairline
+
+                                RowLayout {
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 10
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: qsTr("Use as default tablet")
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: theme.foreground
+                                    }
+
+                                    Rectangle {
+                                        Layout.preferredWidth: 18
+                                        Layout.preferredHeight: 18
+                                        radius: 4
+                                        color: win.formDefault ? theme.accent : "transparent"
+                                        border.width: 1.5
+                                        border.color: win.formDefault ? theme.accent : win.hairline
+
+                                        VectorIcon {
+                                            anchors.centerIn: parent
+                                            visible: win.formDefault
+                                            pathData: win.icons.check
+                                            iconColor: theme.accentForeground
+                                            implicitWidth: 12
+                                            implicitHeight: 12
+                                            strokeWidth: 2.4
+                                        }
+                                    }
+                                }
+
+                                MouseArea {
+                                    id: defMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.formDefault = !win.formDefault
+                                }
+                            }
+
+                            // Test result line
+                            Label {
+                                objectName: "testResultLabel"
+                                Layout.fillWidth: true
+                                visible: backend.testMessage !== ""
+                                wrapMode: Text.Wrap
+                                text: backend.testMessage
+                                font.pixelSize: 12
+                                color: backend.testing
+                                       ? win.mutedText
+                                       : (backend.testSuccess ? win.successColor : win.errorColor)
+                            }
+
+                            // Flat action row
+                            RowLayout {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 2
+                                spacing: 8
+
+                                Rectangle {
+                                    objectName: "saveTabletButton"
+                                    Layout.preferredHeight: 34
+                                    implicitWidth: saveLbl.implicitWidth + 28
+                                    radius: win.controlRadius
+                                    color: saveMouse.containsMouse ? Qt.lighter(theme.accent, 1.06) : theme.accent
+
+                                    Label {
+                                        id: saveLbl
+                                        anchors.centerIn: parent
+                                        text: qsTr("Save")
+                                        font.pixelSize: 13
+                                        font.weight: Font.DemiBold
+                                        color: theme.accentForeground
+                                    }
+
+                                    MouseArea {
+                                        id: saveMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.saveCurrentForm()
+                                    }
+                                }
+
+                                Rectangle {
+                                    objectName: "testConnectionButton"
+                                    Layout.preferredHeight: 34
+                                    implicitWidth: testLbl.implicitWidth + 24
+                                    radius: win.controlRadius
+                                    color: testMouse.containsMouse ? win.hoverFill : win.cardBg
+                                    border.width: 1
+                                    border.color: win.hairline
+                                    opacity: backend.testing ? 0.55 : 1.0
+
+                                    Label {
+                                        id: testLbl
+                                        anchors.centerIn: parent
+                                        text: backend.testing ? qsTr("Testing...") : qsTr("Test Connection")
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: theme.foreground
+                                    }
+
+                                    MouseArea {
+                                        id: testMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
                                         enabled: !backend.testing
-                                        leftPadding: 16
-                                        rightPadding: 16
-                                        Material.roundedScale: theme.radius
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             const parsedPort = parseInt(portField.text, 10)
                                             backend.testTabletConnection(
@@ -1021,69 +1440,76 @@ ApplicationWindow {
                                                 isNaN(parsedPort) ? 2002 : parsedPort
                                             )
                                         }
-                                        contentItem: Label {
-                                            text: backend.testing ? qsTr("Testing...") : qsTr("Test Connection")
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            color: theme.foreground
-                                        }
+                                    }
+                                }
+
+                                Item { Layout.fillWidth: true }
+
+                                Rectangle {
+                                    objectName: "deleteTabletButton"
+                                    visible: win.editingOriginalName !== ""
+                                    Layout.preferredHeight: 34
+                                    implicitWidth: delLbl.implicitWidth + 20
+                                    radius: win.controlRadius
+                                    color: delMouse.containsMouse ? Qt.alpha(win.errorColor, 0.14) : "transparent"
+
+                                    Label {
+                                        id: delLbl
+                                        anchors.centerIn: parent
+                                        text: qsTr("Remove")
+                                        font.pixelSize: 12
+                                        font.weight: Font.Medium
+                                        color: win.errorColor
                                     }
 
-                                    Item { Layout.fillWidth: true }
-
-                                    Button {
-                                        objectName: "deleteTabletButton"
-                                        flat: true
-                                        visible: win.editingOriginalName !== ""
-                                        Material.roundedScale: theme.radius
+                                    MouseArea {
+                                        id: delMouse
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             backend.deleteTablet(win.editingOriginalName)
                                             win.syncFormSelection()
                                         }
-                                        contentItem: Label {
-                                            text: qsTr("Remove")
-                                            horizontalAlignment: Text.AlignHCenter
-                                            verticalAlignment: Text.AlignVCenter
-                                            color: win.errorColor
-                                        }
                                     }
                                 }
+                            }
 
-                                Label {
-                                    Layout.fillWidth: true
-                                    Layout.topMargin: 8
-                                    wrapMode: Text.WrapAnywhere
-                                    text: qsTr("Config file: %1").arg(backend.configFilePath)
-                                    font.pixelSize: 11
-                                    color: win.mutedText
-                                }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.topMargin: 4
+                                elide: Text.ElideMiddle
+                                text: qsTr("Config: %1").arg(backend.configFilePath)
+                                font.family: "monospace"
+                                font.pixelSize: 11
+                                color: win.mutedText
                             }
                         }
                     }
                 }
             }
 
-            // Bottom feedback strip (only shown when a status/error message is present).
+            // Bottom feedback strip (only visible when there's a message)
             Rectangle {
                 Layout.fillWidth: true
-                Layout.preferredHeight: backend.feedbackMessage !== "" ? 34 : 0
+                Layout.preferredHeight: backend.feedbackMessage !== "" ? 32 : 0
                 visible: backend.feedbackMessage !== ""
                 color: backend.feedbackIsError
-                       ? Qt.rgba(win.errorColor.r, win.errorColor.g, win.errorColor.b, 0.14)
-                       : win.surfaceColor
+                       ? Qt.alpha(win.errorColor, 0.14)
+                       : win.chromeBg
 
                 Rectangle {
                     anchors.left: parent.left
                     anchors.right: parent.right
                     anchors.top: parent.top
                     height: 1
-                    color: win.subtleBorder
+                    color: win.hairline
                 }
 
                 RowLayout {
                     anchors.fill: parent
-                    anchors.leftMargin: 16
-                    anchors.rightMargin: 12
+                    anchors.leftMargin: 14
+                    anchors.rightMargin: 10
 
                     Label {
                         objectName: "feedbackLabel"
@@ -1094,78 +1520,92 @@ ApplicationWindow {
                         color: backend.feedbackIsError ? win.errorColor : theme.foreground
                     }
 
-                    ToolButton {
+                    Label {
                         text: "×"
-                        font.pixelSize: 14
-                        implicitWidth: 28
-                        implicitHeight: 28
-                        onClicked: backend.clearFeedback()
+                        font.pixelSize: 15
+                        color: win.mutedText
+                        MouseArea {
+                            anchors.fill: parent
+                            anchors.margins: -6
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: backend.clearFeedback()
+                        }
                     }
                 }
             }
         }
-    }
 
-    // Keyboard shortcuts popup
-    Popup {
-        id: helpPopup
-        objectName: "help"
-        anchors.centerIn: Overlay.overlay
-        modal: true
-        focus: true
-        padding: 22
-        Material.roundedScale: theme.radius
+        // Flat single-Rectangle shortcuts overlay (matches rmHub & Sketch)
+        Rectangle {
+            id: helpOverlay
+            objectName: "help"
+            anchors.fill: parent
+            visible: win.helpVisible
+            color: Qt.alpha("#000000", 0.45)
+            z: 100
 
-        background: Rectangle {
-            color: theme.background
-            border.color: win.subtleBorder
-            border.width: 1
-            radius: theme.radius
-        }
-
-        contentItem: ColumnLayout {
-            implicitWidth: 320
-            spacing: 10
-            LayoutMirroring.enabled: win.rightToLeft
-            LayoutMirroring.childrenInherit: true
-
-            Label {
-                text: qsTr("Shortcuts")
-                font.pixelSize: 16
-                font.weight: Font.DemiBold
-                color: theme.foreground
+            MouseArea {
+                anchors.fill: parent
+                onClicked: win.helpVisible = false
             }
 
-            Repeater {
-                model: [
-                    { key: "1 / 2", label: qsTr("Switch between Target and Settings") },
-                    { key: "P", label: qsTr("Pick window, monitor, or region") },
-                    { key: "D", label: qsTr("Map to whole desktop") },
-                    { key: "S", label: qsTr("Stop active connection") },
-                    { key: "R", label: qsTr("Refresh open windows") },
-                    { key: "?", label: qsTr("Show shortcuts") },
-                    { key: "Q", label: qsTr("Close window (keeps Pad Mode running)") }
-                ]
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.min(parent.width - 48, 360)
+                implicitHeight: helpCol.implicitHeight + 36
+                radius: win.cardRadius
+                color: theme.background
+                border.width: 1
+                border.color: win.hairline
 
-                RowLayout {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    spacing: 12
+                MouseArea { anchors.fill: parent }
+
+                ColumnLayout {
+                    id: helpCol
+                    anchors.fill: parent
+                    anchors.margins: 18
+                    spacing: 10
 
                     Label {
-                        Layout.preferredWidth: 56
-                        text: modelData.key
-                        font.family: "monospace"
-                        font.pixelSize: 12
+                        text: qsTr("Shortcuts")
+                        font.pixelSize: 15
                         font.weight: Font.DemiBold
-                        color: theme.accent
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        wrapMode: Text.Wrap
-                        text: modelData.label
-                        font.pixelSize: 12
                         color: theme.foreground
+                    }
+
+                    Repeater {
+                        model: [
+                            { key: "1 / 2", label: qsTr("Switch between Target and Settings") },
+                            { key: "D", label: qsTr("Map to whole desktop") },
+                            { key: "P", label: qsTr("Pick region on screen") },
+                            { key: "↑ / ↓", label: qsTr("Select an open window") },
+                            { key: "Enter", label: qsTr("Lock to selected window") },
+                            { key: "S", label: qsTr("Stop active connection") },
+                            { key: "R", label: qsTr("Refresh open windows") },
+                            { key: "Esc / Q", label: qsTr("Close window (keeps Pad Mode running)") }
+                        ]
+
+                        RowLayout {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            Label {
+                                Layout.preferredWidth: 64
+                                text: modelData.key
+                                font.family: "monospace"
+                                font.pixelSize: 11
+                                font.weight: Font.DemiBold
+                                color: theme.accent
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                wrapMode: Text.Wrap
+                                text: modelData.label
+                                font.pixelSize: 12
+                                color: theme.foreground
+                            }
+                        }
                     }
                 }
             }

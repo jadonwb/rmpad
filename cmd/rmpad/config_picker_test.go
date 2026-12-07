@@ -26,7 +26,7 @@ func TestConfigRoundTripAndResolve(t *testing.T) {
 		DefaultTablet: "Paper Pro",
 		Tablets: []TabletConfig{
 			{Name: "Paper Pro", Mode: "ssh", Host: "root@10.11.99.1"},
-			{Name: "Studio rM2", Mode: "tcp", TCP: "10.11.99.2:2002", Orientation: "landscape", Stretch: true},
+			{Name: "Studio rM2", Mode: "tcp", TCP: "10.11.99.2:2002", Orientation: "landscape", Stretch: boolPtr(false)},
 		},
 	}
 	if err := saveConfigTo(path, cfg); err != nil {
@@ -41,11 +41,11 @@ func TestConfigRoundTripAndResolve(t *testing.T) {
 		t.Fatalf("got %d tablets, want 2", len(loaded.Tablets))
 	}
 	def, ok := loaded.resolveTablet("")
-	if !ok || def.Name != "Paper Pro" || def.Port != 2002 || def.Orientation != "auto" {
+	if !ok || def.Name != "Paper Pro" || def.Port != 2002 || def.Orientation != "auto" || !def.stretchEnabled() {
 		t.Fatalf("unexpected default tablet: %+v (ok=%v)", def, ok)
 	}
 	named, ok := loaded.resolveTablet("studio rm2")
-	if !ok || named.Mode != "tcp" || named.TCP != "10.11.99.2:2002" || !named.Stretch {
+	if !ok || named.Mode != "tcp" || named.TCP != "10.11.99.2:2002" || named.stretchEnabled() {
 		t.Fatalf("unexpected named tablet: %+v (ok=%v)", named, ok)
 	}
 	if _, ok := loaded.resolveTablet("missing"); ok {

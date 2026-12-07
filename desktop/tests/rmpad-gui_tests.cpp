@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "appiconprovider.h"
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -218,11 +219,11 @@ private slots:
         QVERIFY(!backend.hasConfiguredTablet());
 
         // Validation rejects empty host in SSH mode.
-        QVERIFY(!backend.saveTablet("", "Paper Pro", "ssh", "", "", 2002, "auto", false, true));
+        QVERIFY(!backend.saveTablet("", "Paper Pro", "ssh", "", "", 2002, true, true));
         QVERIFY(backend.feedbackIsError());
 
-        // Save first tablet -> becomes default & selected.
-        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, "auto", false, true));
+        // Save first tablet -> becomes default & selected, stretch defaults true.
+        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, true, true));
         QVERIFY(backend.hasConfiguredTablet());
         QCOMPARE(backend.defaultTablet(), QString("Paper Pro"));
         QCOMPARE(backend.selectedTablet(), QString("Paper Pro"));
@@ -232,6 +233,7 @@ private slots:
         QVERIFY(reloaded.hasConfiguredTablet());
         QCOMPARE(reloaded.tablets().size(), 1);
         QCOMPARE(reloaded.tablets().first().toMap().value("host").toString(), QString("root@10.11.99.1"));
+        QCOMPARE(reloaded.tablets().first().toMap().value("stretch").toBool(), true);
 
         // Delete removes it cleanly.
         QVERIFY(reloaded.deleteTablet("Paper Pro"));
@@ -245,7 +247,7 @@ private slots:
         const QString cli = fakeCli(dir.path());
 
         Backend backend(cfgPath, statePath, cli);
-        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, "auto", false, true));
+        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, true, true));
 
         // Windows list filters out rmpad-gui itself.
         QTRY_COMPARE(backend.windows().size(), 1);
@@ -470,6 +472,7 @@ private slots:
         Backend backend(dir.filePath("config.json"), dir.filePath("state.json"), cli);
 
         QQmlApplicationEngine engine;
+        engine.addImageProvider("appicon", new AppIconProvider);
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
             for (const auto &error : errors)
@@ -488,6 +491,9 @@ private slots:
 
         // Unconfigured opens straight to Settings (tab 1).
         QCOMPARE(window->property("activeTab").toInt(), 1);
+        // Fixed min/max dimensions ensure Hyprland floats and centers the utility window.
+        QCOMPARE(window->minimumWidth(), window->maximumWidth());
+        QCOMPARE(window->minimumHeight(), window->maximumHeight());
 
         // Switching to Target tab shows the "configure first" notice.
         window->setProperty("activeTab", 0);
@@ -496,18 +502,18 @@ private slots:
         QVERIFY(notice->isVisible());
 
         // Save a tablet -> Target controls become visible.
-        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, "auto", false, true));
+        QVERIFY(backend.saveTablet("", "Paper Pro", "ssh", "root@10.11.99.1", "", 2002, true, true));
         auto *controls = item(window->contentItem(), "targetControls");
         QVERIFY(controls);
         QTRY_VERIFY(controls->isVisible());
 
-        // Shortcuts popup opens on ? and closes on Escape.
-        auto *help = window->findChild<QObject *>("help");
+        // Shortcuts overlay opens on ? and closes on Escape.
+        auto *help = item(window->contentItem(), "help");
         QVERIFY(help);
         QTest::keyClick(window, '?');
-        QTRY_VERIFY(help->property("opened").toBool());
+        QTRY_VERIFY(help->isVisible());
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!help->property("visible").toBool());
+        QTRY_VERIFY(!help->isVisible());
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
@@ -527,6 +533,7 @@ private slots:
         Backend backend(dir.filePath("config.json"), dir.filePath("state.json"), cli);
 
         QQmlApplicationEngine engine;
+        engine.addImageProvider("appicon", new AppIconProvider);
         QStringList warnings;
         connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
             for (const auto &error : errors)

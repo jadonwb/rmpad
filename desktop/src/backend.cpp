@@ -38,9 +38,6 @@ QVariantMap normalizeTabletMap(const QJsonObject &obj) {
     int port = obj.value("port").toInt(2002);
     if (port <= 0 || port > 65535)
         port = 2002;
-    QString orientation = obj.value("orientation").toString("auto").trimmed();
-    if (orientation.isEmpty())
-        orientation = "auto";
     QString name = obj.value("name").toString().trimmed();
     if (name.isEmpty())
         name = mode == "tcp" ? tcp : host;
@@ -53,8 +50,8 @@ QVariantMap normalizeTabletMap(const QJsonObject &obj) {
     m.insert("host", host);
     m.insert("tcp", tcp);
     m.insert("port", port);
-    m.insert("orientation", orientation);
-    m.insert("stretch", obj.value("stretch").toBool(false));
+    m.insert("orientation", QStringLiteral("auto"));
+    m.insert("stretch", obj.value("stretch").toBool(true));
     return m;
 }
 
@@ -77,7 +74,8 @@ Backend::Backend(const QString &configPath, const QString &statePath, const QStr
     : QObject(parent),
       m_configPath(configPath),
       m_statePath(statePath),
-      m_cliBinary(cliBinary) {
+      m_cliBinary(cliBinary),
+      m_autoCloseOnTarget(false) {
     init();
 }
 
@@ -114,7 +112,9 @@ void Backend::init() {
 
     // Avoid launching background probes during offscreen screenshot capture
     // unless explicitly driven by user/test actions.
-    if (qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT").isEmpty()) {
+    if (!qEnvironmentVariable("OMARCHY_LOOK_SCREENSHOT").isEmpty()) {
+        m_autoCloseOnTarget = false;
+    } else {
         refreshStatus();
         refreshWindows();
     }
@@ -228,8 +228,8 @@ bool Backend::writeConfigFile() {
         obj.insert("host", m.value("host").toString());
         obj.insert("tcp", m.value("tcp").toString());
         obj.insert("port", m.value("port", 2002).toInt());
-        obj.insert("orientation", m.value("orientation", QStringLiteral("auto")).toString());
-        obj.insert("stretch", m.value("stretch", false).toBool());
+        obj.insert("orientation", QStringLiteral("auto"));
+        obj.insert("stretch", m.value("stretch", true).toBool());
         arr.append(obj);
     }
 
@@ -320,7 +320,6 @@ bool Backend::saveTablet(const QString &originalName,
                          const QString &host,
                          const QString &tcp,
                          int port,
-                         const QString &orientation,
                          bool stretch,
                          bool makeDefault) {
     const QString trimmedName = name.trimmed();
@@ -342,7 +341,6 @@ bool Backend::saveTablet(const QString &originalName,
     }
 
     const int safePort = (port > 0 && port <= 65535) ? port : 2002;
-    const QString safeOrient = orientation.trimmed().isEmpty() ? QStringLiteral("auto") : orientation.trimmed();
 
     QVariantMap item;
     item.insert("name", trimmedName);
@@ -350,7 +348,7 @@ bool Backend::saveTablet(const QString &originalName,
     item.insert("host", trimmedHost);
     item.insert("tcp", trimmedTcp);
     item.insert("port", safePort);
-    item.insert("orientation", safeOrient);
+    item.insert("orientation", QStringLiteral("auto"));
     item.insert("stretch", stretch);
 
     int existingIdx = -1;
@@ -618,6 +616,7 @@ void Backend::runStartWithArgs(const QStringList &targetArgs) {
                 if (exitStatus == QProcess::NormalExit && exitCode == 0) {
                     applyStatusJson(stdoutData);
                     setFeedback(tr("Target updated"), false);
+                    emit targetActivated();
                 } else {
                     setFeedback(errLine.isEmpty() ? tr("Failed to start rmpad") : errLine, true);
                 }

@@ -15,6 +15,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString selectedTablet READ selectedTablet WRITE setSelectedTablet NOTIFY selectedTabletChanged)
     Q_PROPERTY(bool hasConfiguredTablet READ hasConfiguredTablet NOTIFY configChanged)
     Q_PROPERTY(QString configFilePath READ configFilePath CONSTANT)
+    Q_PROPERTY(bool autoCloseOnTarget READ autoCloseOnTarget CONSTANT)
 
     Q_PROPERTY(bool running READ running NOTIFY statusChanged)
     Q_PROPERTY(bool connected READ connected NOTIFY statusChanged)
@@ -48,6 +49,7 @@ public:
     QString selectedTablet() const { return m_selectedTablet; }
     bool hasConfiguredTablet() const { return !m_tablets.isEmpty(); }
     QString configFilePath() const { return m_configPath; }
+    bool autoCloseOnTarget() const { return m_autoCloseOnTarget; }
 
     bool running() const { return m_running; }
     bool connected() const { return m_connected; }
@@ -79,7 +81,6 @@ public:
                                 const QString &host,
                                 const QString &tcp,
                                 int port,
-                                const QString &orientation,
                                 bool stretch,
                                 bool makeDefault);
     Q_INVOKABLE bool deleteTablet(const QString &name);
@@ -107,6 +108,7 @@ signals:
     void testChanged();
     void hideForPickRequested();
     void restoreAfterPickRequested();
+    void targetActivated();
 
 private:
     void init();
@@ -127,6 +129,7 @@ private:
     QString m_configPath;
     QString m_statePath;
     QString m_cliBinary;
+    bool m_autoCloseOnTarget = true;
 
     QFileSystemWatcher m_configWatcher;
     QFileSystemWatcher m_stateWatcher;
